@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <!-- Viewport: sin zoom accidental y ocupando toda la pantalla (muesca incluida) -->
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#0b0b0f" />
   <meta name="color-scheme" content="dark" />
   <meta name="description" content="Seguimiento personal de películas y series" />
@@ -52,7 +52,10 @@
       margin: 0;
       min-height: 100%;
       overscroll-behavior-y: none;
+      overflow-x: hidden;          /* nada puede ensanchar la página (iOS reduciría el zoom) */
+      max-width: 100%;
       -webkit-text-size-adjust: 100%;
+      text-size-adjust: 100%;
       -webkit-font-smoothing: antialiased;
     }
     body {
@@ -1137,10 +1140,10 @@
       return html`<div>
         <${TopBar} title="Mi lista" />
         <div class="px-4">
-          <div class="flex gap-2 mt-1">
+          <div class="grid grid-cols-3 gap-2 mt-1">
             ${LIST_TYPES.map((k) => html`<button key=${k.id} onClick=${() => setKind(k.id)}
-              class=${'h-9 px-3.5 rounded-full text-sm font-medium flex items-center gap-1.5 transition-colors ' + (kind === k.id ? 'bg-zinc-100 text-black' : 'bg-card2 text-zinc-300')}>
-              <${Icon} name=${k.icon} size=${15} />${k.label}<span class="opacity-60">${kindCount(k.id)}</span></button>`)}
+              class=${'h-10 min-w-0 px-2 rounded-full text-[13px] font-medium flex items-center justify-center gap-1 transition-colors ' + (kind === k.id ? 'bg-zinc-100 text-black' : 'bg-card2 text-zinc-300')}>
+              <span class="hidden min-[360px]:inline-flex shrink-0"><${Icon} name=${k.icon} size=${14} /></span><span class="truncate">${k.label}</span><span class="opacity-60 shrink-0">${kindCount(k.id)}</span></button>`)}
           </div>
           <div class=${'grid p-1 rounded-2xl bg-card2 mt-3 ' + (tabs.length === 4 ? 'grid-cols-4' : 'grid-cols-3')}>
             ${tabs.map((t) => html`<button key=${t.id} onClick=${() => setTab(t.id)}
@@ -1188,7 +1191,7 @@
         <div class="flex-1 min-w-0 py-0.5 flex flex-col">
           <div class="font-semibold leading-tight line-clamp-2">${t.title}</div>
           <div class="text-xs text-zinc-500 mt-1 flex items-center gap-1">
-            <${Icon} name=${t.type === 'tv' ? 'Tv' : 'Film'} size=${12} /><span class="truncate">${t.type === 'tv' ? 'Serie' : 'Película'}${t.year ? ' · ' + t.year : ''}${t.type === 'movie' && !hideSaga && sagaOf(t) ? ' · ' + sagaOf(t) : ''}</span>
+            <span class="shrink-0 inline-flex"><${Icon} name=${t.type === 'tv' ? 'Tv' : 'Film'} size=${12} /></span><span class="truncate">${t.type === 'tv' ? 'Serie' : 'Película'}${t.year ? ' · ' + t.year : ''}${t.type === 'movie' && !hideSaga && sagaOf(t) ? ' · ' + sagaOf(t) : ''}</span>
             ${t.followed && html`<${Icon} name="BellRing" size=${12} class="text-accent ml-1" />`}
           </div>
           <div class="mt-auto">
@@ -1695,7 +1698,7 @@
         <section class="mt-6 px-2 text-center">
           <div class="inline-flex items-center gap-2 px-3 h-8 rounded-full bg-card text-xs font-bold tracking-wide" style=${{ color: '#01b4e4' }}>TMDB</div>
           <p class="text-xs text-zinc-500 mt-2">Esta app usa la API de TMDB pero no está respaldada ni certificada por TMDB.</p>
-          <p class="text-xs text-zinc-600 mt-1">Datos de disponibilidad en plataformas: JustWatch. · Mis Series v5</p>
+          <p class="text-xs text-zinc-600 mt-1">Datos de disponibilidad en plataformas: JustWatch. · Mis Series v6</p>
         </section>
 
         ${pinMode && html`<${PinModal} mode=${pinMode} onClose=${() => setPinMode(null)} />`}
@@ -1786,7 +1789,7 @@
       else if (route.name === 'avisos') overlay = html`<${NotificationsScreen} />`;
 
       return html`
-        <main class="main-pad px-safe">
+        <main class="main-pad px-safe overflow-x-hidden">
           ${TABS.map((t) => {
             if (!visited.current[t.id]) return null;
             const Screen = TAB_SCREENS[t.id];
