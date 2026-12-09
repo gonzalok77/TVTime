@@ -345,7 +345,7 @@
     }
 
     // Marca o desmarca episodios: watchedEpisodes[tvId][season] = [números]
-    function setEpisodes(tvId, season, eps, on) {
+    function setEpisodes(tvId, season, eps, on, { log = true } = {}) {
       let added = 0;
       store.set('watchedEpisodes', (all) => {
         const tv = { ...(all[tvId] || {}) };
@@ -357,7 +357,20 @@
         if (Object.keys(tv).length) copy[tvId] = tv; else delete copy[tvId];
         return copy;
       });
-      logActivity('e', added);
+      if (log) logActivity('e', added);
+      return added;
+    }
+
+    // Marca como vistos todos los episodios ya emitidos de una serie (al pulsar "Vista").
+    // Usa el último episodio emitido de TMDB; lo que aún no se ha estrenado no se marca.
+    function markAllAired(tvId, seasons, last) {
+      if (!last) return 0;
+      let added = 0;
+      for (const s of seasons) {
+        const n = s.n < last.season ? s.eps : s.n === last.season ? last.episode : 0;
+        if (n > 0) added += setEpisodes(tvId, s.n, Array.from({ length: n }, (_, i) => i + 1), true, { log: false });
+      }
+      return added; // no cuenta en la actividad semanal: es un marcado retroactivo
     }
 
     // Progreso de una serie: "T2 · 5/10 episodios"
@@ -1504,6 +1517,12 @@
         const next = saved && saved.status === s ? null : s;
         if (type === 'movie' && next === 'watched') logActivity('m', 1);
         save({ status: next });
+        if (type === 'tv' && next === 'watched') {
+          const seasons = d ? baseInfo('tv', d).seasonsInfo : (saved && saved.seasonsInfo) || [];
+          const last = d ? pickEp(d.last_episode_to_air) : saved && saved.lastEpisode;
+          const n = markAllAired(id, seasons, last);
+          if (n > 0) toast(`${plural(n, 'episodio marcado', 'episodios marcados')} como ${n === 1 ? 'visto' : 'vistos'}`);
+        }
       };
       const toggleFollow = () => {
         const f = !(saved && saved.followed);
@@ -1915,7 +1934,7 @@
         <section class="mt-6 px-2 text-center">
           <div class="inline-flex items-center gap-2 px-3 h-8 rounded-full bg-card text-xs font-bold tracking-wide" style=${{ color: '#01b4e4' }}>TMDB</div>
           <p class="text-xs text-zinc-500 mt-2">Esta app usa la API de TMDB pero no está respaldada ni certificada por TMDB.</p>
-          <p class="text-xs text-zinc-600 mt-1">Datos de disponibilidad en plataformas: JustWatch. · Mis Series v9</p>
+          <p class="text-xs text-zinc-600 mt-1">Datos de disponibilidad en plataformas: JustWatch. · Mis Series v10</p>
         </section>
 
         ${pinMode && html`<${PinModal} mode=${pinMode} onClose=${() => setPinMode(null)} />`}
