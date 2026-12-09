@@ -276,10 +276,24 @@
     const DEFAULT_SETTINGS = { apiKey: '', pinHash: '', lastCheck: 0, demo: false };
     const PERSISTED = ['titles', 'watchedEpisodes', 'notifications', 'settings', 'activity'];
 
+    // Las películas solo pueden estar Pendientes o Vistas: "Viendo" pasa a "Pendiente"
+    function normalizeTitles(all) {
+      let changed = false;
+      const out = { ...all };
+      for (const [k, t] of Object.entries(out)) {
+        if (t && t.type === 'movie' && t.status === 'watching') { out[k] = { ...t, status: 'pending' }; changed = true; }
+      }
+      return changed ? out : all;
+    }
+
+    const loadedTitles = load('titles', {});
+    const initialTitles = normalizeTitles(loadedTitles);
+    if (initialTitles !== loadedTitles) save('titles', initialTitles); // guarda la corrección
+
     // Almacén global mínimo con suscripción
     const store = {
       state: {
-        titles: load('titles', {}),
+        titles: initialTitles,
         watchedEpisodes: load('watchedEpisodes', {}),
         notifications: load('notifications', []),
         activity: load('activity', {}), // { 'AAAA-MM-DD': { e: episodios, m: películas } }
@@ -1162,11 +1176,12 @@
     ];
     function ListScreen() {
       const { titles, watchedEpisodes } = useStore();
-      const [tab, setTab] = useState('watching');
       // Filtro Series / Películas (se recuerda en este dispositivo)
       const [kind, setKindState] = useState(() => load('listType', 'all'));
-      const setKind = (k) => { setKindState(k); save('listType', k); if (k === 'movie' && tab === 'aldia') setTab('watching'); };
-      const tabs = LIST_TABS.filter((t) => !(kind === 'movie' && t.id === 'aldia')); // "Al día" solo aplica a series
+      const [tab, setTab] = useState(() => (load('listType', 'all') === 'movie' ? 'pending' : 'watching'));
+      const MOVIE_TABS = ['pending', 'watched']; // las películas solo están Pendientes o Vistas
+      const setKind = (k) => { setKindState(k); save('listType', k); if (k === 'movie' && !MOVIE_TABS.includes(tab)) setTab('pending'); };
+      const tabs = LIST_TABS.filter((t) => kind !== 'movie' || MOVIE_TABS.includes(t.id));
       const lst = (t) => listOf(t, watchedEpisodes[t.id]);
       const all = Object.values(titles);
       const ofKind = all.filter((t) => kind === 'all' || t.type === kind);
@@ -1198,7 +1213,7 @@
               class=${'h-10 min-w-0 px-2 rounded-full text-[13px] font-medium flex items-center justify-center gap-1 transition-colors ' + (kind === k.id ? 'bg-zinc-100 text-black' : 'bg-card2 text-zinc-300')}>
               <span class="hidden min-[360px]:inline-flex shrink-0"><${Icon} name=${k.icon} size=${14} /></span><span class="truncate">${k.label}</span><span class="opacity-60 shrink-0">${kindCount(k.id)}</span></button>`)}
           </div>
-          <div class=${'grid p-1 rounded-2xl bg-card2 mt-3 ' + (tabs.length === 4 ? 'grid-cols-4' : 'grid-cols-3')}>
+          <div class=${'grid p-1 rounded-2xl bg-card2 mt-3 ' + (tabs.length === 4 ? 'grid-cols-4' : tabs.length === 3 ? 'grid-cols-3' : 'grid-cols-2')}>
             ${tabs.map((t) => html`<button key=${t.id} onClick=${() => setTab(t.id)}
               class=${'h-12 rounded-xl text-[13px] font-semibold leading-tight flex flex-col items-center justify-center transition-all ' + (tab === t.id ? STATUS_COLOR[t.id].solid + ' ' + STATUS_COLOR[t.id].glow : 'text-zinc-400')}>
               <span>${t.label}</span><span class="text-[11px] opacity-60 font-normal">${count(t.id)}</span></button>`)}
@@ -1547,7 +1562,7 @@
         { id: 'pending', label: 'Pendiente', icon: 'Bookmark' },
         { id: 'watching', label: 'Viendo', icon: 'Eye' },
         { id: 'watched', label: 'Vista', icon: 'Check' }
-      ];
+      ].filter((b) => type === 'tv' || b.id !== 'watching'); // películas: solo Pendiente / Vista
 
       return html`<div class="fixed inset-0 z-30 bg-base overflow-y-auto overscroll-contain overlay-enter px-safe">
         <!-- Cabecera con backdrop -->
@@ -1575,7 +1590,7 @@
 
         <div class="px-4 page-end">
           <!-- Estado -->
-          <div class="grid grid-cols-3 gap-2 mt-5">
+          <div class=${'grid gap-2 mt-5 ' + (STATUS_BTNS.length === 3 ? 'grid-cols-3' : 'grid-cols-2')}>
             ${STATUS_BTNS.map((b) => {
               const on = saved && saved.status === b.id;
               return html`<button key=${b.id} onClick=${() => setStatus(b.id)} disabled=${!title}
@@ -1860,7 +1875,7 @@
           message: `Se reemplazarán tus datos actuales por los de la copia (${plural(n, 'título', 'títulos')}${data.exportedAt ? `, del ${fmtDate(data.exportedAt.slice(0, 10))}` : ''}). Tu clave y tu PIN no cambian.`
         });
         if (!ok) return;
-        store.set('titles', data.titles || {});
+        store.set('titles', normalizeTitles(data.titles || {}));
         store.set('watchedEpisodes', data.watchedEpisodes && typeof data.watchedEpisodes === 'object' ? data.watchedEpisodes : {});
         store.set('notifications', Array.isArray(data.notifications) ? data.notifications : []);
         store.set('activity', data.activity && typeof data.activity === 'object' ? data.activity : {});
@@ -1934,7 +1949,7 @@
         <section class="mt-6 px-2 text-center">
           <div class="inline-flex items-center gap-2 px-3 h-8 rounded-full bg-card text-xs font-bold tracking-wide" style=${{ color: '#01b4e4' }}>TMDB</div>
           <p class="text-xs text-zinc-500 mt-2">Esta app usa la API de TMDB pero no está respaldada ni certificada por TMDB.</p>
-          <p class="text-xs text-zinc-600 mt-1">Datos de disponibilidad en plataformas: JustWatch. · Mis Series v10</p>
+          <p class="text-xs text-zinc-600 mt-1">Datos de disponibilidad en plataformas: JustWatch. · Mis Series v11</p>
         </section>
 
         ${pinMode && html`<${PinModal} mode=${pinMode} onClose=${() => setPinMode(null)} />`}
