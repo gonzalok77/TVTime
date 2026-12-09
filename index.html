@@ -617,6 +617,8 @@
       } else {
         info.runtime = d.runtime || 0;
         info.saga = sagaFromMovie(d);
+        const wp = d['watch/providers'];
+        if (wp) info.providers = ((wp.results && wp.results.ES && wp.results.ES.flatrate) || []).map((p) => p.provider_name);
         info.releaseDate = d.release_date || '';
       }
       return info;
@@ -628,6 +630,13 @@
     const SIX_HOURS = 6 * 3600e3;
     const sameEp = (a, b) => a && b && a.season === b.season && a.episode === b.episode && a.date === b.date;
 
+    // Títulos con avisos: series en Viendo, Pendientes o Al día y películas Pendientes
+    function isTracked(t) {
+      if (!t) return false;
+      if (t.type === 'movie') return t.status === 'pending';
+      return t.status === 'watching' || t.status === 'pending' || isAlDia(t, store.state.watchedEpisodes[t.id]);
+    }
+
     // Compara la respuesta fresca de /tv/{id} con lo guardado y genera avisos
     function applySeriesUpdate(id, d, { notify = true } = {}) {
       const k = keyOf('tv', id);
@@ -636,7 +645,7 @@
       const info = baseInfo('tv', d);
       const seasons = d.number_of_seasons || 0;
       const patch = { ...info };
-      const canNotify = notify && saved.followed;
+      const canNotify = notify && isTracked(saved);
 
       if (seasons > (saved.knownSeasons || 0)) {
         if (saved.knownSeasons) {
@@ -653,13 +662,34 @@
       upsertTitle('tv', id, patch, { touch: false });
     }
 
+    // Películas pendientes: avisa del estreno, de cambios de fecha y de nuevas plataformas en España
+    function applyMovieUpdate(id, d, { notify = true } = {}) {
+      const k = keyOf('movie', id);
+      const saved = store.state.titles[k];
+      if (!saved) return;
+      const info = baseInfo('movie', d);
+      if (notify && isTracked(saved)) {
+        const oldDate = saved.releaseDate, newDate = info.releaseDate;
+        if (oldDate && newDate && daysUntil(oldDate) > 0 && daysUntil(newDate) <= 0) {
+          addNotification(k, 'release', daysUntil(newDate) === 0 ? `¡«${info.title}» se estrena hoy!` : `«${info.title}» ya se ha estrenado.`);
+        } else if (oldDate && newDate && oldDate !== newDate && daysUntil(newDate) > 0) {
+          addNotification(k, 'release', `Nueva fecha de estreno de «${info.title}»: ${fmtDate(newDate)}.`);
+        }
+        if (Array.isArray(saved.providers) && Array.isArray(info.providers)) {
+          const added = info.providers.filter((p) => !saved.providers.includes(p));
+          if (added.length) addNotification(k, 'provider', `«${info.title}» ya está disponible en ${added.join(', ')}.`);
+        }
+      }
+      upsertTitle('movie', id, info, { touch: false });
+    }
+
     // Como máximo una vez cada 6 horas (o forzada desde Ajustes / Inicio)
-    async function checkFollowedSeries({ force = false } = {}) {
+    async function checkUpdates({ force = false } = {}) {
       const s = store.state.settings;
       if (store.state.checking) return;
-      // Seguidas + las que estás viendo o has visto y siguen en emisión
-      const followed = Object.values(store.state.titles).filter((t) => t.type === 'tv' &&
-        (t.followed || t.status === 'watching' || (t.status === 'watched' && !['Ended', 'Canceled'].includes(t.tvStatus))));
+      // Series con avisos + vistas que siguen en emisión (pueden pasar a "Al día") + películas pendientes
+      const followed = Object.values(store.state.titles).filter((t) => isTracked(t) ||
+        (t.type === 'tv' && t.status === 'watched' && !['Ended', 'Canceled'].includes(t.tvStatus)));
       // Títulos guardados con una versión anterior sin "lastEpisode": se actualizan ya
       const needsData = followed.some((t) => t.lastEpisode === undefined);
       if (!force && !needsData && Date.now() - (s.lastCheck || 0) < SIX_HOURS) return;
@@ -669,8 +699,9 @@
         for (let i = 0; i < followed.length; i++) {
           if (i) await sleep(400); // escalonado: ~2,5 peticiones/s, muy por debajo del límite de TMDB
           try {
-            const d = await tmdb(`/tv/${followed[i].id}`, {}, { force: true });
-            applySeriesUpdate(followed[i].id, d);
+            const t = followed[i];
+            if (t.type === 'tv') applySeriesUpdate(t.id, await tmdb(`/tv/${t.id}`, {}, { force: true }));
+            else applyMovieUpdate(t.id, await tmdb(`/movie/${t.id}`, DETAIL_PARAMS, { force: true }));
             ok++;
           } catch (e) {
             failed++;
@@ -678,7 +709,7 @@
           }
         }
         if (ok || !followed.length) store.set('settings', (st) => ({ ...st, lastCheck: Date.now() }));
-        if (failed && force) toast('No se pudieron comprobar todas las series.');
+        if (failed && force) toast('No se pudieron comprobar todos los títulos.');
       } finally {
         store.set('checking', false);
       }
@@ -697,7 +728,7 @@
             const t = list[i];
             const d = await tmdb(`/${t.type}/${t.id}`, DETAIL_PARAMS);
             if (t.type === 'tv') applySeriesUpdate(t.id, d);
-            else upsertTitle('movie', t.id, baseInfo('movie', d), { touch: false });
+            else applyMovieUpdate(t.id, d);
           } catch (e) {
             if (e.status === 0 || e.status === 401) break;
           }
@@ -1067,11 +1098,14 @@
       const { titles, checking, settings } = useStore();
       const all = Object.values(titles);
       const today = todayStr();
-      const followed = all.filter((t) => t.type === 'tv' && t.followed);
+      const followed = all.filter((t) => t.type === 'tv' && isTracked(t));
       const upcoming = followed
         .filter((t) => t.nextEpisode && t.nextEpisode.date && t.nextEpisode.date >= today)
         .sort((a, b) => a.nextEpisode.date.localeCompare(b.nextEpisode.date));
       const newSeasons = all.filter((t) => t.type === 'tv' && t.newSeason);
+      // Películas pendientes que aún no se han estrenado
+      const movieReleases = all.filter((t) => t.type === 'movie' && t.status === 'pending' && t.releaseDate && t.releaseDate >= today)
+        .sort((a, b) => a.releaseDate.localeCompare(b.releaseDate));
       const trending = useApi(() => tmdb('/trending/all/week'), [settings.apiKey]);
       const trendItems = ((trending.data && trending.data.results) || []).filter((x) => x.media_type === 'movie' || x.media_type === 'tv').slice(0, 18);
 
@@ -1079,16 +1113,20 @@
         <${TopBar} title="Mis Series" />
         <div class="px-4">
           <${Section} title="Próximos episodios de mis series" icon="CalendarDays" iconClass="text-sky-400"
-            right=${followed.length > 0 && html`<button class="icon-btn text-zinc-400" aria-label="Comprobar novedades" onClick=${() => checkFollowedSeries({ force: true })}>
+            right=${followed.length > 0 && html`<button class="icon-btn text-zinc-400" aria-label="Comprobar novedades" onClick=${() => checkUpdates({ force: true })}>
               <${Icon} name="RefreshCw" size=${18} class=${checking ? 'animate-spin' : ''} /></button>`}>
             ${followed.length === 0
-              ? html`<${EmptyState} icon="BellRing" title="Aún no sigues ninguna serie"
-                  text="Abre una serie y pulsa «Seguir serie» para ver aquí sus próximos episodios."
+              ? html`<${EmptyState} icon="BellRing" title="Aún no tienes series en marcha"
+                  text="Marca una serie como Viendo o Pendiente y aquí verás sus próximos episodios."
                   action=${{ label: 'Buscar una serie', onClick: () => navigate('/buscar', { replace: true }) }} />`
               : upcoming.length === 0
                 ? html`<div class="rounded-2xl bg-card p-4 text-sm text-zinc-400">Ninguna de tus series tiene episodios anunciados ahora mismo. Te avisaremos cuando cambie.</div>`
                 : html`<div class="space-y-2.5">${upcoming.map((t) => html`<${UpcomingRow} key=${t.id} t=${t} />`)}</div>`}
           <//>
+
+          ${movieReleases.length > 0 && html`<${Section} title="Estrenos de tus películas pendientes" icon="Popcorn" iconClass="text-rose-400">
+            <div class="space-y-2.5">${movieReleases.map((t) => html`<${ReleaseRow} key=${t.id} t=${t} />`)}</div>
+          <//>`}
 
           <button class="press w-full mt-5 flex items-center gap-3 p-3.5 rounded-2xl bg-gradient-to-r from-violet-500/25 via-fuchsia-500/10 to-card border border-violet-400/30 text-left" onClick=${() => navigate('/descubrir')}>
             <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-violet-400 to-fuchsia-400 text-black flex items-center justify-center shrink-0"><${Icon} name="Compass" size=${22} /></div>
@@ -1125,6 +1163,19 @@
           <div class="text-[11px] text-zinc-500 mt-0.5 capitalize">${fmtDate(ep.date, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
         </div>
         <span class=${'shrink-0 px-2.5 h-7 rounded-full text-xs font-bold flex items-center ' + (soon ? 'bg-accent text-black' : 'bg-sky-400/15 text-sky-300')}>${countdown(ep.date)}</span>
+      </button>`;
+    }
+
+    function ReleaseRow({ t }) {
+      const soon = daysUntil(t.releaseDate) <= 1;
+      return html`<button class="press w-full flex items-center gap-3 p-2.5 rounded-2xl bg-card text-left shadow-soft" onClick=${() => openTitle('movie', t.id)}>
+        <${Poster} path=${t.poster} title=${t.title} id=${t.id} size="w185" class="w-12 h-[72px] rounded-lg shrink-0" />
+        <div class="flex-1 min-w-0">
+          <div class="font-semibold truncate">${t.title}</div>
+          <div class="text-xs text-zinc-400 mt-0.5">Película${t.saga ? ' · ' + sagaOf(t) : ''}</div>
+          <div class="text-[11px] text-zinc-500 mt-0.5 capitalize">${fmtDate(t.releaseDate, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
+        </div>
+        <span class=${'shrink-0 px-2.5 h-7 rounded-full text-xs font-bold flex items-center ' + (soon ? 'bg-rose-400 text-black' : 'bg-rose-400/15 text-rose-300')}>${countdown(t.releaseDate)}</span>
       </button>`;
     }
 
@@ -1266,7 +1317,6 @@
           <div class="font-semibold leading-tight line-clamp-2">${t.title}</div>
           <div class="text-xs text-zinc-500 mt-1 flex items-center gap-1">
             <span class="shrink-0 inline-flex"><${Icon} name=${t.type === 'tv' ? 'Tv' : 'Film'} size=${12} /></span><span class="truncate">${t.type === 'tv' ? 'Serie' : 'Película'}${t.year ? ' · ' + t.year : ''}${t.type === 'movie' && !hideSaga && sagaOf(t) ? ' · ' + sagaOf(t) : ''}</span>
-            ${t.followed && html`<${Icon} name="BellRing" size=${12} class="text-accent ml-1" />`}
           </div>
           <div class="mt-auto">
             ${t.rating > 0 && html`<div class="flex gap-0.5 text-accent mb-1">${Array.from({ length: t.rating }, (_, i) => html`<${Icon} key=${i} name="Star" size=${12} fill="currentColor" />`)}</div>`}
@@ -1519,7 +1569,7 @@
       useEffect(() => {
         if (!d || !store.state.titles[k]) return;
         if (type === 'tv') applySeriesUpdate(id, d);
-        else upsertTitle(type, id, baseInfo(type, d), { touch: false });
+        else applyMovieUpdate(id, d);
       }, [d]);
 
       // Guarda cambios del usuario añadiendo los datos básicos del título
@@ -1538,11 +1588,6 @@
           const n = markAllAired(id, seasons, last);
           if (n > 0) toast(`${plural(n, 'episodio marcado', 'episodios marcados')} como ${n === 1 ? 'visto' : 'vistos'}`);
         }
-      };
-      const toggleFollow = () => {
-        const f = !(saved && saved.followed);
-        save({ followed: f, ...(f && !(saved && saved.status) ? { status: 'watching' } : {}) });
-        toast(f ? 'Te avisaremos de nuevos episodios y temporadas' : 'Has dejado de seguir esta serie');
       };
       const onEpisodesChange = (on) => { if (on && !(saved && saved.status)) save({ status: 'watching' }); };
 
@@ -1600,11 +1645,9 @@
             })}
           </div>
 
-          ${type === 'tv' && html`<button onClick=${toggleFollow} disabled=${!title}
-            class=${'press w-full mt-2 h-12 rounded-2xl flex items-center justify-center gap-2 font-semibold transition-colors ' + (saved && saved.followed ? 'bg-accent/15 text-accent border border-accent/40' : 'bg-card text-zinc-200')}>
-            <${Icon} name=${saved && saved.followed ? 'BellRing' : 'Bell'} size=${19} />
-            ${saved && saved.followed ? 'Siguiendo · avisos activados' : 'Seguir serie'}
-          </button>`}
+          ${saved && isTracked(saved) && html`<div class="mt-2 text-xs text-zinc-500 flex items-center gap-1.5 px-1">
+            <${Icon} name="BellRing" size=${13} class="text-accent" />${type === 'tv' ? 'Te avisaremos de nuevos episodios y temporadas.' : 'Te avisaremos cuando se estrene o llegue a una plataforma.'}
+          </div>`}
 
           <!-- Puntuación y notas -->
           <div class="mt-5 rounded-2xl bg-card p-3">
@@ -1794,6 +1837,12 @@
     }
 
     // ---------- Avisos ----------
+    const NOTIF_KIND = {
+      season: { label: 'Nueva temporada', icon: 'Sparkles', cls: 'text-accent' },
+      episode: { label: 'Nuevo episodio', icon: 'CalendarDays', cls: 'text-sky-300' },
+      release: { label: 'Estreno', icon: 'Popcorn', cls: 'text-rose-300' },
+      provider: { label: 'Ya disponible', icon: 'Tv', cls: 'text-emerald-300' }
+    };
     function NotificationsScreen() {
       const { notifications, titles } = useStore();
       const unread = notifications.some((n) => !n.read);
@@ -1813,15 +1862,15 @@
           <${Icon} name="CheckCheck" size=${18} />Marcar todas como leídas</button>`}
         ${notifications.length === 0
           ? html`<div class="mt-4"><${EmptyState} icon="BellRing" title="No tienes avisos"
-              text="Sigue tus series y te avisaremos aquí de nuevos episodios y temporadas." /></div>`
+              text="Te avisaremos aquí de nuevos episodios y temporadas de tus series, y de estrenos de tus películas pendientes." /></div>`
           : html`<div class="space-y-2">${notifications.map((n) => {
               const t = titles[n.titleId];
               return html`<button key=${n.id} class=${'press w-full flex gap-3 p-3 rounded-2xl text-left ' + (n.read ? 'bg-card/60' : 'bg-card border border-accent/30')} onClick=${() => open(n)}>
                 ${t ? html`<${Poster} path=${t.poster} title=${t.title} id=${t.id} size="w185" class="w-11 h-16 rounded-lg shrink-0" />`
                   : html`<div class="w-11 h-16 rounded-lg bg-card2 flex items-center justify-center shrink-0"><${Icon} name="Tv" size=${18} class="text-zinc-500" /></div>`}
                 <div class="flex-1 min-w-0">
-                  <div class="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide ${n.kind === 'season' ? 'text-accent' : 'text-sky-300'}">
-                    <${Icon} name=${n.kind === 'season' ? 'Sparkles' : 'CalendarDays'} size=${12} />${n.kind === 'season' ? 'Nueva temporada' : 'Nuevo episodio'}
+                  <div class=${'flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide ' + (NOTIF_KIND[n.kind] || NOTIF_KIND.episode).cls}>
+                    <${Icon} name=${(NOTIF_KIND[n.kind] || NOTIF_KIND.episode).icon} size=${12} />${(NOTIF_KIND[n.kind] || NOTIF_KIND.episode).label}
                   </div>
                   <div class=${'text-sm mt-0.5 ' + (n.read ? 'text-zinc-400' : 'text-zinc-100')}>${n.message}</div>
                   <div class="text-[11px] text-zinc-500 mt-1">${timeAgo(new Date(n.date).getTime())}</div>
@@ -1845,7 +1894,8 @@
       const [pinMode, setPinMode] = useState(null); // 'set' | 'change' | 'disable'
       const [editKey, setEditKey] = useState(false);
       const fileRef = useRef(null);
-      const followedCount = Object.values(titles).filter((t) => t.type === 'tv' && t.followed).length;
+      const trackedTv = Object.values(titles).filter((t) => t.type === 'tv' && isTracked(t)).length;
+      const trackedMovies = Object.values(titles).filter((t) => t.type === 'movie' && isTracked(t)).length;
       const keyLabel = settings.apiKey ? (isV4(settings.apiKey) ? 'Token de lectura (v4)' : 'API key (v3)') : 'Sin clave · modo demo';
 
       // Exporta todo menos la clave y el PIN
@@ -1910,10 +1960,10 @@
         <//>
 
         <${Card} title="Avisos de estrenos" icon="BellRing" color="text-sky-400">
-          <p class="text-sm text-zinc-400">Sigues ${plural(followedCount, 'serie', 'series')}. Al abrir la app comprobamos novedades como máximo cada 6 horas.</p>
+          <p class="text-sm text-zinc-400">Recibes avisos de ${plural(trackedTv, 'serie', 'series')} (Viendo, Pendientes y Al día) y ${plural(trackedMovies, 'película pendiente', 'películas pendientes')}. Al abrir la app comprobamos novedades como máximo cada 6 horas.</p>
           <p class="text-xs text-zinc-500 mt-1">Última comprobación: ${settings.lastCheck ? timeAgo(settings.lastCheck) : 'nunca'}</p>
           <button class="press mt-3 w-full h-11 rounded-xl bg-card2 font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-50"
-            disabled=${checking} onClick=${() => checkFollowedSeries({ force: true }).then(() => toast('Comprobación terminada'))}>
+            disabled=${checking} onClick=${() => checkUpdates({ force: true }).then(() => toast('Comprobación terminada'))}>
             <${Icon} name="RefreshCw" size=${17} class=${checking ? 'animate-spin' : ''} />${checking ? 'Comprobando…' : 'Comprobar ahora'}
           </button>
         <//>
@@ -1949,7 +1999,7 @@
         <section class="mt-6 px-2 text-center">
           <div class="inline-flex items-center gap-2 px-3 h-8 rounded-full bg-card text-xs font-bold tracking-wide" style=${{ color: '#01b4e4' }}>TMDB</div>
           <p class="text-xs text-zinc-500 mt-2">Esta app usa la API de TMDB pero no está respaldada ni certificada por TMDB.</p>
-          <p class="text-xs text-zinc-600 mt-1">Datos de disponibilidad en plataformas: JustWatch. · Mis Series v11</p>
+          <p class="text-xs text-zinc-600 mt-1">Datos de disponibilidad en plataformas: JustWatch. · Mis Series v12</p>
         </section>
 
         ${pinMode && html`<${PinModal} mode=${pinMode} onClose=${() => setPinMode(null)} />`}
@@ -1997,7 +2047,7 @@
         const on = () => {
           if (document.hidden) { hiddenAt = Date.now(); return; }
           if (hiddenAt && Date.now() - hiddenAt > 60e3 && store.state.settings.pinHash) setLocked(true);
-          else checkFollowedSeries(); // respeta el límite de 6 horas
+          else checkUpdates(); // respeta el límite de 6 horas
         };
         document.addEventListener('visibilitychange', on);
         return () => document.removeEventListener('visibilitychange', on);
@@ -2006,7 +2056,7 @@
       // Comprobación de estrenos al abrir
       useEffect(() => {
         if (!ready) return;
-        const t = setTimeout(() => checkFollowedSeries(), 1500);
+        const t = setTimeout(() => checkUpdates(), 1500);
         const t2 = setTimeout(() => backfillTitles(), 3000);
         return () => { clearTimeout(t); clearTimeout(t2); };
       }, [ready]);
