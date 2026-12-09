@@ -1,10 +1,11 @@
 /* Service worker de Mis Series
-   - App shell: se sirve desde caché (abre al instante) y se actualiza en segundo plano.
+   - Abrir la app: red primero (siempre la última versión); sin conexión, la copia guardada.
+   - Resto del app shell: caché, actualizada en segundo plano.
    - API de TMDB: siempre red primero; si falla, última respuesta guardada.
    - Imágenes de TMDB y librerías del CDN: caché primero.
    Sube VERSION cada vez que cambies index.html para forzar la actualización. */
 
-const VERSION = 'misseries-v2';
+const VERSION = 'misseries-v3';
 const SHELL_CACHE = `${VERSION}-shell`;
 const API_CACHE = `${VERSION}-api`;
 const IMG_CACHE = `${VERSION}-img`;
@@ -27,7 +28,8 @@ const MAX_API = 200;
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(SHELL_CACHE)
-      .then((cache) => cache.addAll(SHELL))
+      // cache: 'reload' evita coger una copia antigua de la caché HTTP del navegador
+      .then((cache) => cache.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' }))))
       .then(() => self.skipWaiting())
   );
 });
@@ -78,6 +80,21 @@ async function cacheFirst(request, cacheName, max) {
   return response;
 }
 
+// Abrir la app: red primero (con límite de 4 s); si falla, el index.html guardado
+async function navigationNetworkFirst(request) {
+  const cache = await caches.open(SHELL_CACHE);
+  try {
+    const response = await Promise.race([
+      fetch(request, { cache: 'no-cache' }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 4000))
+    ]);
+    if (response.ok) cache.put('./index.html', response.clone());
+    return response;
+  } catch (err) {
+    return (await cache.match('./index.html')) || new Response('Sin conexión', { status: 503 });
+  }
+}
+
 // App shell: respuesta inmediata desde caché y actualización en segundo plano
 async function staleWhileRevalidate(request, fallbackUrl) {
   const cache = await caches.open(SHELL_CACHE);
@@ -103,9 +120,9 @@ self.addEventListener('fetch', (event) => {
   } else if (CDN_HOSTS.includes(url.hostname)) {
     event.respondWith(cacheFirst(request, CDN_CACHE));
   } else if (url.origin === self.location.origin) {
-    // Navegación (abrir la app) → siempre el index.html cacheado
+    // Navegación (abrir la app) → última versión si hay red
     if (request.mode === 'navigate') {
-      event.respondWith(staleWhileRevalidate(request, './index.html'));
+      event.respondWith(navigationNetworkFirst(request));
     } else {
       event.respondWith(staleWhileRevalidate(request));
     }
