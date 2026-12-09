@@ -19,7 +19,7 @@ const start = '/*ICONS*/', end = '/*/ICONS*/';
 const before = html.slice(0, html.indexOf(start) + start.length);
 const after = html.slice(html.indexOf(end));
 const code = before + after;
-const names = [...new Set([...code.matchAll(/['"]([A-Z][A-Za-z0-9]+)['"]/g)].map((m) => m[1]))]
+const names = [...new Set([...code.matchAll(/['"]([A-Z][A-Za-z0-9]*)['"]/g)].map((m) => m[1]))]
   .filter((n) => Array.isArray(lucide[n])).sort();
 const icons = Object.fromEntries(names.map((n) => {
   const node = lucide[n];
