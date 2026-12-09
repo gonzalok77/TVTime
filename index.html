@@ -226,6 +226,14 @@
       });
     }
 
+    // Colores por estado de "Mi lista" (clases completas para que Tailwind las detecte)
+    const STATUS_COLOR = {
+      watching: { solid: 'bg-sky-400 text-black', glow: 'shadow-lg shadow-sky-500/30', text: 'text-sky-300', bar: 'bg-sky-400' },
+      aldia: { solid: 'bg-teal-400 text-black', glow: 'shadow-lg shadow-teal-500/30', text: 'text-teal-300', bar: 'bg-teal-400' },
+      pending: { solid: 'bg-violet-400 text-black', glow: 'shadow-lg shadow-violet-500/30', text: 'text-violet-300', bar: 'bg-violet-400' },
+      watched: { solid: 'bg-emerald-400 text-black', glow: 'shadow-lg shadow-emerald-500/30', text: 'text-emerald-300', bar: 'bg-emerald-400' }
+    };
+
     /* Avisos discretos (toasts) */
     let lastToast = { msg: '', t: 0 };
     function toast(msg) {
@@ -749,7 +757,7 @@
         <div class="relative">
           <${Poster} path=${item.poster_path} title=${title} id=${item.id} class="w-full aspect-[2/3] rounded-xl shadow-soft" />
           ${badge && html`<span class="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-accent text-black text-[10px] font-bold">${badge}</span>`}
-          ${saved && saved.status && html`<span class="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/70 backdrop-blur flex items-center justify-center text-accent">
+          ${saved && saved.status && html`<span class=${'absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/70 backdrop-blur flex items-center justify-center ' + STATUS_COLOR[saved.status].text}>
             <${Icon} name=${saved.status === 'watched' ? 'Check' : saved.status === 'watching' ? 'Eye' : 'Bookmark'} size=${13} strokeWidth=${2.5} />
           </span>`}
         </div>
@@ -782,10 +790,10 @@
       </div>`;
     }
 
-    function Section({ title, icon, right, children }) {
+    function Section({ title, icon, iconClass = 'text-accent', right, children }) {
       return html`<section class="mt-6">
         <div class="flex items-center gap-2 mb-3 min-h-[44px]">
-          ${icon && html`<${Icon} name=${icon} size=${18} class="text-accent" />`}
+          ${icon && html`<${Icon} name=${icon} size=${18} class=${iconClass} />`}
           <h2 class="text-[17px] font-bold flex-1">${title}</h2>
           ${right}
         </div>
@@ -836,16 +844,16 @@
     }
 
     const TABS = [
-      { id: 'inicio', label: 'Inicio', icon: 'House' },
-      { id: 'buscar', label: 'Buscar', icon: 'Search' },
-      { id: 'lista', label: 'Mi lista', icon: 'ListVideo' },
-      { id: 'perfil', label: 'Mi perfil', icon: 'CircleUser' }
+      { id: 'inicio', label: 'Inicio', icon: 'House', color: 'text-accent' },
+      { id: 'buscar', label: 'Buscar', icon: 'Search', color: 'text-sky-400' },
+      { id: 'lista', label: 'Mi lista', icon: 'ListVideo', color: 'text-emerald-400' },
+      { id: 'perfil', label: 'Mi perfil', icon: 'CircleUser', color: 'text-violet-400' }
     ];
     function BottomNav({ active, onTab }) {
       return html`<nav class="fixed bottom-0 inset-x-0 z-20 bg-base/90 backdrop-blur-xl border-t border-line/70 pb-safe px-safe">
         <div class="grid grid-cols-4 h-[60px]">
           ${TABS.map((t) => html`<button key=${t.id} onClick=${() => onTab(t.id)}
-            class=${'flex flex-col items-center justify-center gap-0.5 transition-colors ' + (active === t.id ? 'text-accent' : 'text-zinc-500')}>
+            class=${'flex flex-col items-center justify-center gap-0.5 transition-colors ' + (active === t.id ? t.color : 'text-zinc-500')}>
             <${Icon} name=${t.icon} size=${24} strokeWidth=${active === t.id ? 2.4 : 2} />
             <span class="text-[10.5px] font-medium">${t.label}</span>
           </button>`)}
@@ -1043,7 +1051,7 @@
       return html`<div>
         <${TopBar} title="Mis Series" />
         <div class="px-4">
-          <${Section} title="Próximos episodios de mis series" icon="CalendarDays"
+          <${Section} title="Próximos episodios de mis series" icon="CalendarDays" iconClass="text-sky-400"
             right=${followed.length > 0 && html`<button class="icon-btn text-zinc-400" aria-label="Comprobar novedades" onClick=${() => checkFollowedSeries({ force: true })}>
               <${Icon} name="RefreshCw" size=${18} class=${checking ? 'animate-spin' : ''} /></button>`}>
             ${followed.length === 0
@@ -1055,13 +1063,13 @@
                 : html`<div class="space-y-2.5">${upcoming.map((t) => html`<${UpcomingRow} key=${t.id} t=${t} />`)}</div>`}
           <//>
 
-          <button class="press w-full mt-5 flex items-center gap-3 p-3.5 rounded-2xl bg-gradient-to-r from-accent/20 to-card border border-accent/30 text-left" onClick=${() => navigate('/descubrir')}>
-            <div class="w-11 h-11 rounded-xl bg-accent text-black flex items-center justify-center shrink-0"><${Icon} name="Compass" size=${22} /></div>
+          <button class="press w-full mt-5 flex items-center gap-3 p-3.5 rounded-2xl bg-gradient-to-r from-violet-500/25 via-fuchsia-500/10 to-card border border-violet-400/30 text-left" onClick=${() => navigate('/descubrir')}>
+            <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-violet-400 to-fuchsia-400 text-black flex items-center justify-center shrink-0"><${Icon} name="Compass" size=${22} /></div>
             <div class="flex-1 min-w-0"><div class="font-semibold">Descubrir</div><div class="text-xs text-zinc-400">Recomendaciones para ti y próximos estrenos en cines</div></div>
             <${Icon} name="ChevronRight" size=${18} class="text-zinc-500 shrink-0" />
           </button>
 
-          ${newSeasons.length > 0 && html`<${Section} title="Nuevas temporadas" icon="Sparkles">
+          ${newSeasons.length > 0 && html`<${Section} title="Nuevas temporadas" icon="Sparkles" iconClass="text-fuchsia-400">
             <div class="flex gap-3 overflow-x-auto no-scrollbar snap-x-row -mx-4 px-4">
               ${newSeasons.map((t) => html`<div key=${t.id} class="w-[31%] shrink-0">
                 <${PosterCard} item=${{ id: t.id, media_type: 'tv', name: t.title, poster_path: t.poster }} badge="¡Nueva temporada!" sub=${`Temporada ${t.knownSeasons}`} />
@@ -1069,7 +1077,7 @@
             </div>
           <//>`}
 
-          <${Section} title="Tendencias esta semana" icon="TrendingUp">
+          <${Section} title="Tendencias esta semana" icon="TrendingUp" iconClass="text-rose-400">
             ${trending.loading ? html`<${SkeletonGrid} n=${9} />`
               : trendItems.length ? html`<${PosterGrid} items=${trendItems} />`
               : html`<${EmptyState} icon="WifiOff" title="No hay tendencias ahora" text="Comprueba tu conexión e inténtalo más tarde." />`}
@@ -1089,7 +1097,7 @@
           <div class="text-xs text-zinc-400 truncate mt-0.5">T${ep.season} · E${ep.episode}${ep.name ? ` · ${ep.name}` : ''}</div>
           <div class="text-[11px] text-zinc-500 mt-0.5 capitalize">${fmtDate(ep.date, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
         </div>
-        <span class=${'shrink-0 px-2.5 h-7 rounded-full text-xs font-bold flex items-center ' + (soon ? 'bg-accent text-black' : 'bg-accent/15 text-accent')}>${countdown(ep.date)}</span>
+        <span class=${'shrink-0 px-2.5 h-7 rounded-full text-xs font-bold flex items-center ' + (soon ? 'bg-accent text-black' : 'bg-sky-400/15 text-sky-300')}>${countdown(ep.date)}</span>
       </button>`;
     }
 
@@ -1168,7 +1176,7 @@
         const next = collapsed.includes(name) ? collapsed.filter((n) => n !== name) : [...collapsed, name];
         setCollapsedState(next); save('sagasCollapsed', next);
       };
-      const row = (t, inSaga) => html`<${ListRow} key=${t.type + t.id} t=${t} watched=${watchedEpisodes[t.id]} alDia=${tab === 'aldia'} hideSaga=${inSaga} />`;
+      const row = (t, inSaga) => html`<${ListRow} key=${t.type + t.id} t=${t} watched=${watchedEpisodes[t.id]} alDia=${tab === 'aldia'} list=${tab} hideSaga=${inSaga} />`;
       return html`<div>
         <${TopBar} title="Mi lista" />
         <div class="px-4">
@@ -1179,7 +1187,7 @@
           </div>
           <div class=${'grid p-1 rounded-2xl bg-card2 mt-3 ' + (tabs.length === 4 ? 'grid-cols-4' : 'grid-cols-3')}>
             ${tabs.map((t) => html`<button key=${t.id} onClick=${() => setTab(t.id)}
-              class=${'h-12 rounded-xl text-[13px] font-semibold leading-tight flex flex-col items-center justify-center transition-all ' + (tab === t.id ? 'bg-accent text-black shadow-glow' : 'text-zinc-400')}>
+              class=${'h-12 rounded-xl text-[13px] font-semibold leading-tight flex flex-col items-center justify-center transition-all ' + (tab === t.id ? STATUS_COLOR[t.id].solid + ' ' + STATUS_COLOR[t.id].glow : 'text-zinc-400')}>
               <span>${t.label}</span><span class="text-[11px] opacity-60 font-normal">${count(t.id)}</span></button>`)}
           </div>
           ${tab === 'aldia' && html`<p class="text-xs text-zinc-500 mt-2 px-1">Series que tienes al día y que volverán, pero aún sin fecha de estreno. Cuando se anuncie la fecha pasarán a «Viendo».</p>`}
@@ -1213,9 +1221,15 @@
       </section>`;
     }
 
-    function ListRow({ t, watched, alDia, hideSaga }) {
+    function ListRow({ t, watched, alDia, hideSaga, list }) {
       let progress = '', pct = null;
-      if (alDia) progress = html`<span class="text-emerald-300 inline-flex items-center gap-1"><${Icon} name="CircleCheck" size=${12} />Al día · ${alDiaLabel(t)}</span>`;
+      const col = STATUS_COLOR[list] || STATUS_COLOR.watching;
+      if (alDia) progress = html`<span class="text-teal-300 inline-flex items-center gap-1"><${Icon} name="CircleCheck" size=${12} />Al día · ${alDiaLabel(t)}</span>`;
+      else if (list === 'watched' && t.type === 'tv') {
+        // En "Vistas" no hace falta el detalle de capítulos
+        const n = (t.seasonsInfo || []).length;
+        progress = html`<span class="text-emerald-300 inline-flex items-center gap-1"><${Icon} name="CircleCheck" size=${12} />Vista${n ? ` · ${plural(n, 'temporada', 'temporadas')}` : ''}</span>`;
+      }
       else if (t.type === 'tv') { const p = seriesProgress(t, watched || {}); progress = p.label; pct = p.pct; }
       else progress = t.runtime ? fmtRuntime(t.runtime) : '';
       return html`<button class="press w-full flex gap-3 p-2.5 rounded-2xl bg-card text-left shadow-soft" onClick=${() => openTitle(t.type, t.id)}>
@@ -1229,7 +1243,7 @@
           <div class="mt-auto">
             ${t.rating > 0 && html`<div class="flex gap-0.5 text-accent mb-1">${Array.from({ length: t.rating }, (_, i) => html`<${Icon} key=${i} name="Star" size=${12} fill="currentColor" />`)}</div>`}
             ${progress && html`<div class="text-xs text-zinc-300">${progress}</div>`}
-            ${pct != null && html`<div class="h-1 rounded-full bg-zinc-800 mt-1.5 overflow-hidden"><div class="h-full bg-accent rounded-full transition-all" style=${{ width: `${Math.round(pct * 100)}%` }}></div></div>`}
+            ${pct != null && html`<div class="h-1 rounded-full bg-zinc-800 mt-1.5 overflow-hidden"><div class=${'h-full rounded-full transition-all ' + col.bar} style=${{ width: `${Math.round(pct * 100)}%` }}></div></div>`}
           </div>
         </div>
         <${Icon} name="ChevronRight" size=${18} class="text-zinc-600 self-center shrink-0" />
@@ -1278,7 +1292,7 @@
 
       return html`<${OverlayPage} title="Descubrir">
         <div class="-mt-4">
-          <${Section} title="Recomendado para ti" icon="Sparkles">
+          <${Section} title="Recomendado para ti" icon="Sparkles" iconClass="text-fuchsia-400">
             ${!liked.length
               ? html`<${EmptyState} icon="Star" title="Puntúa lo que has visto"
                   text="Marca títulos como «Vista» y dales 4 o 5 estrellas. Te recomendaremos cosas parecidas." />`
@@ -1287,7 +1301,7 @@
                 ? html`<${PosterGrid} items=${recos.data.map((r) => ({ ...r.item, _because: r.because }))} subFn=${(it) => `Por «${it._because}»`} />`
                 : html`<${EmptyState} icon="Compass" title="Sin recomendaciones nuevas" text="Puntúa más títulos para afinar las sugerencias." />`}
           <//>
-          <${Section} title="Próximos estrenos en cines" icon="Popcorn">
+          <${Section} title="Próximos estrenos en cines" icon="Popcorn" iconClass="text-rose-400">
             ${upcoming.loading ? html`<${SkeletonGrid} n=${6} />`
               : upItems.length ? html`<${PosterGrid} items=${upItems} subFn=${(m) => `${fmtDate(m.release_date, { day: 'numeric', month: 'short' })} · ${countdown(m.release_date)}`} />`
               : html`<${EmptyState} icon="CalendarDays" title="No hay estrenos anunciados" text="Vuelve a mirar en unos días." />`}
@@ -1346,12 +1360,12 @@
       };
     }
 
-    const StatTile = ({ icon, value, label }) => html`<div class="rounded-2xl bg-card p-3.5">
-      <div class="flex items-center gap-1.5 text-zinc-500 text-xs font-medium"><${Icon} name=${icon} size=${14} class="text-accent" />${label}</div>
-      <div class="text-[26px] font-extrabold mt-1 leading-none">${value}</div>
+    const StatTile = ({ icon, value, label, color = 'text-accent' }) => html`<div class="rounded-2xl bg-card p-3.5">
+      <div class="flex items-center gap-1.5 text-zinc-500 text-xs font-medium"><${Icon} name=${icon} size=${14} class=${color} />${label}</div>
+      <div class=${'text-[26px] font-extrabold mt-1 leading-none ' + color}>${value}</div>
     </div>`;
-    const StatCard = ({ icon, title, children }) => html`<section class="rounded-2xl bg-card p-4 mt-3">
-      <div class="flex items-center gap-2 text-xs uppercase tracking-wide text-zinc-500 font-semibold mb-2.5"><${Icon} name=${icon} size=${14} class="text-accent" />${title}</div>
+    const StatCard = ({ icon, title, color = 'text-accent', children }) => html`<section class="rounded-2xl bg-card p-4 mt-3">
+      <div class="flex items-center gap-2 text-xs uppercase tracking-wide text-zinc-500 font-semibold mb-2.5"><${Icon} name=${icon} size=${14} class=${color} />${title}</div>
       ${children}
     </section>`;
 
@@ -1364,9 +1378,9 @@
       const weekTotal = st.week.reduce((a, d) => ({ e: a.e + d.e, m: a.m + d.m }), { e: 0, m: 0 });
       let critic = null;
       if (st.diff != null && st.cmpCount >= 3) {
-        critic = st.diff < -0.7 ? { t: 'Crítico exigente', d: 'Puntúas por debajo de la media de TMDB.', i: 'Scale' }
-          : st.diff > 0.7 ? { t: 'Espectador generoso', d: 'Puntúas por encima de la media de TMDB.', i: 'Heart' }
-          : { t: 'En sintonía con el público', d: 'Tus notas coinciden con la media de TMDB.', i: 'ThumbsUp' };
+        critic = st.diff < -0.7 ? { t: 'Crítico exigente', d: 'Puntúas por debajo de la media de TMDB.', i: 'Scale', c: 'bg-sky-400/15 text-sky-300' }
+          : st.diff > 0.7 ? { t: 'Espectador generoso', d: 'Puntúas por encima de la media de TMDB.', i: 'Heart', c: 'bg-pink-400/15 text-pink-300' }
+          : { t: 'En sintonía con el público', d: 'Tus notas coinciden con la media de TMDB.', i: 'ThumbsUp', c: 'bg-emerald-400/15 text-emerald-300' };
       }
 
       return html`<div>
@@ -1377,7 +1391,7 @@
               action=${{ label: 'Buscar algo que ver', onClick: () => navigate('/buscar', { replace: true }) }} /></div>`
           : html`<div>
             <!-- Tiempo total -->
-            <section class="mt-1 rounded-3xl p-5 bg-gradient-to-br from-accent/25 via-card to-card border border-accent/25 shadow-soft">
+            <section class="mt-1 rounded-3xl p-5 bg-gradient-to-br from-amber-500/30 via-rose-500/15 to-violet-600/20 border border-white/10 shadow-soft">
               <div class="flex items-center gap-2 text-sm text-zinc-300"><${Icon} name="Hourglass" size=${16} class="text-accent" />Has pasado</div>
               <div class="text-[34px] font-extrabold leading-tight mt-1">${fmtLong(st.minutes)}</div>
               <div class="text-sm text-zinc-300">viendo películas y series</div>
@@ -1388,22 +1402,22 @@
             </section>
 
             <div class="grid grid-cols-2 gap-3 mt-3">
-              <${StatTile} icon="Film" value=${st.moviesWatched} label="Películas vistas" />
-              <${StatTile} icon="Tv" value=${st.episodes} label="Episodios vistos" />
-              <${StatTile} icon="Trophy" value=${st.seriesDone} label="Series terminadas" />
-              <${StatTile} icon="Bookmark" value=${st.pending} label="Pendientes" />
+              <${StatTile} icon="Film" value=${st.moviesWatched} label="Películas vistas" color="text-rose-400" />
+              <${StatTile} icon="Tv" value=${st.episodes} label="Episodios vistos" color="text-sky-400" />
+              <${StatTile} icon="Trophy" value=${st.seriesDone} label="Series terminadas" color="text-emerald-400" />
+              <${StatTile} icon="Bookmark" value=${st.pending} label="Pendientes" color="text-violet-400" />
             </div>
 
-            ${st.genres.length > 0 && html`<${StatCard} icon="Sparkles" title="Tus géneros favoritos">
+            ${st.genres.length > 0 && html`<${StatCard} icon="Sparkles" title="Tus géneros favoritos" color="text-fuchsia-400">
               <div class="space-y-2.5">${st.genres.map(([g, n], i) => html`<div key=${g}>
                 <div class="flex justify-between text-sm"><span class=${i === 0 ? 'font-semibold' : 'text-zinc-300'}>${i === 0 ? '🥇 ' : i === 1 ? '🥈 ' : '🥉 '}${g}</span><span class="text-zinc-500">${n}</span></div>
-                <div class="h-1.5 rounded-full bg-zinc-800 mt-1 overflow-hidden"><div class="h-full rounded-full bg-accent" style=${{ width: `${Math.round((n / maxG) * 100)}%`, opacity: 1 - i * 0.25 }}></div></div>
+                <div class="h-1.5 rounded-full bg-zinc-800 mt-1 overflow-hidden"><div class=${'h-full rounded-full ' + ['bg-amber-400', 'bg-fuchsia-400', 'bg-sky-400'][i]} style=${{ width: `${Math.round((n / maxG) * 100)}%` }}></div></div>
               </div>`)}</div>
             <//>`}
 
             <div class="grid grid-cols-2 gap-3 mt-3">
               ${st.decade && html`<div class="rounded-2xl bg-card p-3.5">
-                <div class="flex items-center gap-1.5 text-zinc-500 text-xs font-medium"><${Icon} name="CalendarRange" size=${14} class="text-accent" />Tu década</div>
+                <div class="flex items-center gap-1.5 text-zinc-500 text-xs font-medium"><${Icon} name="CalendarRange" size=${14} class="text-teal-400" />Tu década</div>
                 <div class="text-[22px] font-extrabold mt-1 leading-tight">Los ${st.decade[0]}</div>
                 <div class="text-xs text-zinc-500 mt-0.5">${plural(st.decade[1], 'título visto', 'títulos vistos')}</div>
               </div>`}
@@ -1414,7 +1428,7 @@
               </div>`}
             </div>
 
-            ${st.topShow && html`<${StatCard} icon="Flame" title="Tu serie más maratoneada">
+            ${st.topShow && html`<${StatCard} icon="Flame" title="Tu serie más maratoneada" color="text-orange-400">
               <button class="press w-full flex items-center gap-3 text-left" onClick=${() => openTitle('tv', st.topShow.t.id)}>
                 <${Poster} path=${st.topShow.t.poster} title=${st.topShow.t.title} id=${st.topShow.t.id} size="w185" class="w-12 h-[72px] rounded-lg shrink-0" />
                 <div class="flex-1 min-w-0">
@@ -1425,30 +1439,37 @@
               </button>
             <//>`}
 
-            ${st.saga && html`<${StatCard} icon="Layers" title="Tu saga favorita">
+            ${st.saga && html`<${StatCard} icon="Layers" title="Tu saga favorita" color="text-violet-400">
               <div class="text-lg font-bold">${st.saga[0]}</div>
               <div class="text-sm text-zinc-400">${plural(st.saga[1], 'película vista', 'películas vistas')}</div>
             <//>`}
 
-            ${critic && html`<${StatCard} icon="Gauge" title="Tu perfil de crítico">
+            ${critic && html`<${StatCard} icon="Gauge" title="Tu perfil de crítico" color="text-pink-400">
               <div class="flex items-center gap-3">
-                <div class="w-11 h-11 rounded-xl bg-accent/15 text-accent flex items-center justify-center shrink-0"><${Icon} name=${critic.i} size=${22} /></div>
+                <div class=${'w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ' + critic.c}><${Icon} name=${critic.i} size=${22} /></div>
                 <div><div class="font-semibold">${critic.t}</div><div class="text-sm text-zinc-400">${critic.d}</div></div>
               </div>
             <//>`}
 
-            <${StatCard} icon="Activity" title="Últimos 7 días">
+            <${StatCard} icon="Activity" title="Últimos 7 días" color="text-sky-400">
               ${!st.hasActivity
                 ? html`<p class="text-sm text-zinc-400">Empezamos a contar desde ahora: marca episodios o películas como vistos y aquí verás tu actividad.</p>`
                 : html`<div>
                   <div class="flex items-end justify-between gap-2 h-24">
                     ${st.week.map((d, i) => html`<div key=${i} class="flex-1 flex flex-col items-center justify-end h-full gap-1">
                       <span class="text-[10px] text-zinc-500">${d.e + d.m || ''}</span>
-                      <div class=${'w-full max-w-[28px] rounded-md ' + (d.e + d.m ? 'bg-accent' : 'bg-zinc-800')} style=${{ height: `${Math.max(6, ((d.e + d.m) / maxW) * 64)}px` }}></div>
-                      <span class=${'text-[11px] ' + (d.today ? 'text-accent font-bold' : 'text-zinc-500')}>${d.label}</span>
+                      ${d.e + d.m
+                        ? html`<div class="w-full max-w-[28px] rounded-md overflow-hidden flex flex-col" style=${{ height: `${Math.max(6, ((d.e + d.m) / maxW) * 64)}px` }}>
+                            <div class="bg-rose-400" style=${{ flex: d.m }}></div><div class="bg-sky-400" style=${{ flex: d.e }}></div>
+                          </div>`
+                        : html`<div class="w-full max-w-[28px] h-[6px] rounded-md bg-zinc-800"></div>`}
+                      <span class=${'text-[11px] ' + (d.today ? 'text-sky-300 font-bold' : 'text-zinc-500')}>${d.label}</span>
                     </div>`)}
                   </div>
-                  <p class="text-sm text-zinc-400 mt-3">Esta semana: ${plural(weekTotal.e, 'episodio', 'episodios')} y ${plural(weekTotal.m, 'película', 'películas')}.</p>
+                  <div class="flex items-center gap-4 mt-3 text-sm text-zinc-400">
+                    <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-sky-400"></span>${plural(weekTotal.e, 'episodio', 'episodios')}</span>
+                    <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-rose-400"></span>${plural(weekTotal.m, 'película', 'películas')}</span>
+                  </div>
                 </div>`}
             <//>
           </div>`}
@@ -1539,7 +1560,7 @@
             ${STATUS_BTNS.map((b) => {
               const on = saved && saved.status === b.id;
               return html`<button key=${b.id} onClick=${() => setStatus(b.id)} disabled=${!title}
-                class=${'press h-14 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[13px] font-semibold transition-colors ' + (on ? 'bg-accent text-black shadow-glow' : 'bg-card text-zinc-300')}>
+                class=${'press h-14 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[13px] font-semibold transition-colors ' + (on ? STATUS_COLOR[b.id].solid + ' ' + STATUS_COLOR[b.id].glow : 'bg-card text-zinc-300')}>
                 <${Icon} name=${b.icon} size=${19} strokeWidth=${on ? 2.6 : 2} />${b.label}
               </button>`;
             })}
@@ -1778,9 +1799,9 @@
     }
 
     // ---------- Ajustes ----------
-    function Card({ title, icon, children }) {
+    function Card({ title, icon, color = 'text-accent', children }) {
       return html`<section class="mt-4 rounded-3xl bg-card p-4">
-        <div class="flex items-center gap-2 font-semibold mb-3"><${Icon} name=${icon} size=${18} class="text-accent" />${title}</div>
+        <div class="flex items-center gap-2 font-semibold mb-3"><${Icon} name=${icon} size=${18} class=${color} />${title}</div>
         ${children}
       </section>`;
     }
@@ -1854,7 +1875,7 @@
           ${settings.apiKey && !editKey && html`<button class="mt-2 h-10 text-sm text-zinc-500" onClick=${removeApiKey}>Quitar clave y usar modo demo</button>`}
         <//>
 
-        <${Card} title="Avisos de estrenos" icon="BellRing">
+        <${Card} title="Avisos de estrenos" icon="BellRing" color="text-sky-400">
           <p class="text-sm text-zinc-400">Sigues ${plural(followedCount, 'serie', 'series')}. Al abrir la app comprobamos novedades como máximo cada 6 horas.</p>
           <p class="text-xs text-zinc-500 mt-1">Última comprobación: ${settings.lastCheck ? timeAgo(settings.lastCheck) : 'nunca'}</p>
           <button class="press mt-3 w-full h-11 rounded-xl bg-card2 font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-50"
@@ -1863,7 +1884,7 @@
           </button>
         <//>
 
-        <${Card} title="PIN de acceso" icon="Lock">
+        <${Card} title="PIN de acceso" icon="Lock" color="text-violet-400">
           ${!cryptoOk
             ? html`<p class="text-sm text-zinc-400">El PIN necesita una conexión segura (https). Abre la app desde GitHub Pages para activarlo.</p>`
             : settings.pinHash
@@ -1876,7 +1897,7 @@
                   <button class="press mt-3 w-full h-11 rounded-xl bg-accent text-black text-sm font-semibold" onClick=${() => setPinMode('set')}>Activar PIN</button>`}
         <//>
 
-        <${Card} title="Copia de seguridad" icon="Save">
+        <${Card} title="Copia de seguridad" icon="Save" color="text-emerald-400">
           <p class="text-sm text-zinc-400">Descarga un archivo JSON con tus listas, episodios, notas y avisos (sin la clave ni el PIN).</p>
           <div class="grid grid-cols-2 gap-2 mt-3">
             <button class="press h-11 rounded-xl bg-card2 text-sm font-semibold flex items-center justify-center gap-2" onClick=${exportData}><${Icon} name="Download" size=${17} />Exportar datos</button>
@@ -1885,7 +1906,7 @@
           <input ref=${fileRef} type="file" accept="application/json,.json" class="hidden" onChange=${importData} />
         <//>
 
-        <${Card} title="Zona peligrosa" icon="TriangleAlert">
+        <${Card} title="Zona peligrosa" icon="TriangleAlert" color="text-rose-400">
           <button class="press w-full h-11 rounded-xl bg-rose-500/10 text-rose-300 text-sm font-semibold flex items-center justify-center gap-2" onClick=${wipeAll}>
             <${Icon} name="Trash2" size=${17} />Borrar todos los datos
           </button>
@@ -1894,7 +1915,7 @@
         <section class="mt-6 px-2 text-center">
           <div class="inline-flex items-center gap-2 px-3 h-8 rounded-full bg-card text-xs font-bold tracking-wide" style=${{ color: '#01b4e4' }}>TMDB</div>
           <p class="text-xs text-zinc-500 mt-2">Esta app usa la API de TMDB pero no está respaldada ni certificada por TMDB.</p>
-          <p class="text-xs text-zinc-600 mt-1">Datos de disponibilidad en plataformas: JustWatch. · Mis Series v8</p>
+          <p class="text-xs text-zinc-600 mt-1">Datos de disponibilidad en plataformas: JustWatch. · Mis Series v9</p>
         </section>
 
         ${pinMode && html`<${PinModal} mode=${pinMode} onClose=${() => setPinMode(null)} />`}
