@@ -5,7 +5,7 @@
    - Imágenes de TMDB y librerías del CDN: caché primero.
    Sube VERSION cada vez que cambies index.html para forzar la actualización. */
 
-const VERSION = 'misseries-v12';
+const VERSION = 'misseries-v13';
 const SHELL_CACHE = `${VERSION}-shell`;
 const API_CACHE = `${VERSION}-api`;
 const IMG_CACHE = `${VERSION}-img`;
@@ -14,6 +14,7 @@ const CDN_CACHE = `${VERSION}-cdn`;
 const SHELL = [
   './',
   './index.html',
+  './styles.css',
   './manifest.json',
   './icon.svg',
   './icon-192.png',
@@ -21,7 +22,7 @@ const SHELL = [
   './apple-touch-icon.png'
 ];
 
-const CDN_HOSTS = ['esm.sh', 'cdn.tailwindcss.com'];
+const CDN_HOSTS = ['esm.sh'];
 const MAX_IMAGES = 300;
 const MAX_API = 200;
 
