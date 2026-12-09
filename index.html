@@ -985,24 +985,40 @@
 
     // ---------- Mi lista ----------
     const LIST_TABS = [{ id: 'watching', label: 'Viendo' }, { id: 'pending', label: 'Pendientes' }, { id: 'watched', label: 'Vistas' }];
+    const LIST_TYPES = [
+      { id: 'all', label: 'Todo', icon: 'LayoutGrid' },
+      { id: 'tv', label: 'Series', icon: 'Tv' },
+      { id: 'movie', label: 'Películas', icon: 'Film' }
+    ];
     function ListScreen() {
       const { titles, watchedEpisodes } = useStore();
       const [tab, setTab] = useState('watching');
+      // Filtro Series / Películas (se recuerda en este dispositivo)
+      const [kind, setKindState] = useState(() => load('listType', 'all'));
+      const setKind = (k) => { setKindState(k); save('listType', k); };
       const all = Object.values(titles);
-      const items = all.filter((t) => t.status === tab).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-      const count = (s) => all.filter((t) => t.status === s).length;
+      const ofKind = all.filter((t) => kind === 'all' || t.type === kind);
+      const items = ofKind.filter((t) => t.status === tab).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      const count = (s) => ofKind.filter((t) => t.status === s).length;
+      const kindCount = (k) => all.filter((t) => t.status && (k === 'all' || t.type === k)).length;
+      const noun = kind === 'tv' ? 'series' : kind === 'movie' ? 'películas' : 'títulos';
       return html`<div>
         <${TopBar} title="Mi lista" />
         <div class="px-4">
-          <div class="grid grid-cols-3 p-1 rounded-2xl bg-card2 mt-1">
+          <div class="flex gap-2 mt-1">
+            ${LIST_TYPES.map((k) => html`<button key=${k.id} onClick=${() => setKind(k.id)}
+              class=${'h-9 px-3.5 rounded-full text-sm font-medium flex items-center gap-1.5 transition-colors ' + (kind === k.id ? 'bg-zinc-100 text-black' : 'bg-card2 text-zinc-300')}>
+              <${Icon} name=${k.icon} size=${15} />${k.label}<span class="opacity-60">${kindCount(k.id)}</span></button>`)}
+          </div>
+          <div class="grid grid-cols-3 p-1 rounded-2xl bg-card2 mt-3">
             ${LIST_TABS.map((t) => html`<button key=${t.id} onClick=${() => setTab(t.id)}
               class=${'h-10 rounded-xl text-sm font-semibold transition-all ' + (tab === t.id ? 'bg-accent text-black shadow-glow' : 'text-zinc-400')}>
               ${t.label}<span class="opacity-60 font-normal"> ${count(t.id)}</span></button>`)}
           </div>
           <div class="mt-4 space-y-2.5">
             ${items.length === 0
-              ? html`<${EmptyState} icon="Popcorn" title="Todavía no has añadido nada"
-                  text=${all.length === 0 ? 'Busca tu primera serie y márcala como Pendiente, Viendo o Vista.' : 'No tienes títulos en esta lista todavía.'}
+              ? html`<${EmptyState} icon=${kind === 'movie' ? 'Film' : kind === 'tv' ? 'Tv' : 'Popcorn'} title="Todavía no has añadido nada"
+                  text=${all.length === 0 ? 'Busca tu primera serie y márcala como Pendiente, Viendo o Vista.' : `No tienes ${noun} en esta lista todavía.`}
                   action=${{ label: 'Buscar', onClick: () => navigate('/buscar', { replace: true }) }} />`
               : items.map((t) => html`<${ListRow} key=${t.type + t.id} t=${t} watched=${watchedEpisodes[t.id]} />`)}
           </div>
