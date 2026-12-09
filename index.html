@@ -108,6 +108,8 @@
       animation: shimmer 1.4s ease infinite;
     }
 
+    input[type=search]::-webkit-search-cancel-button,
+    input[type=search]::-webkit-search-decoration { -webkit-appearance: none; display: none; }
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { scrollbar-width: none; }
     .snap-x-row { scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
@@ -204,6 +206,17 @@
       'Ended': { label: 'Finalizada', cls: 'bg-zinc-500/20 text-zinc-300' },
       'Canceled': { label: 'Cancelada', cls: 'bg-rose-500/15 text-rose-300' }
     };
+
+    // iOS: al cerrar el teclado la vista puede quedarse desplazada; la devolvemos a su sitio
+    function fixIosViewport() { setTimeout(() => window.scrollTo(window.scrollX, window.scrollY), 80); }
+    if (window.visualViewport) {
+      let lastH = window.visualViewport.height;
+      window.visualViewport.addEventListener('resize', () => {
+        const hgt = window.visualViewport.height;
+        if (hgt > lastH + 100) fixIosViewport(); // el teclado se ha cerrado
+        lastH = hgt;
+      });
+    }
 
     /* Avisos discretos (toasts) */
     let lastToast = { msg: '', t: 0 };
@@ -332,6 +345,39 @@
       return { label, pct: totalEps ? Math.min(1, watchedTotal / totalEps) : 0, watchedTotal, totalEps };
     }
 
+    // "Al día": serie con todo lo emitido visto, que volverá (renovada o en emisión)
+    // pero cuyo próximo episodio/temporada aún no tiene fecha de estreno
+    const RETURNING = ['Returning Series', 'In Production', 'Planned', 'Pilot'];
+    function isCaughtUp(t, w = {}) {
+      if (t.status === 'watched') return true;
+      const last = t.lastEpisode;
+      const today = todayStr();
+      const required = []; // [temporada, nº de episodios emitidos]
+      for (const s of t.seasonsInfo || []) {
+        if (last) {
+          if (s.n < last.season) required.push([s.n, s.eps]);
+          else if (s.n === last.season) required.push([s.n, last.episode]);
+        } else if (s.eps > 0 && (!s.air || s.air <= today)) required.push([s.n, s.eps]);
+      }
+      if (!required.length) return false;
+      return required.every(([n, count]) => {
+        const seen = new Set(w[n] || []);
+        for (let e = 1; e <= count; e++) if (!seen.has(e)) return false;
+        return true;
+      });
+    }
+    function isAlDia(t, w) {
+      return t.type === 'tv' && (t.status === 'watching' || t.status === 'watched') &&
+        RETURNING.includes(t.tvStatus) && !(t.nextEpisode && t.nextEpisode.date) && isCaughtUp(t, w);
+    }
+    // Lista de "Mi lista" en la que aparece un título
+    const listOf = (t, w) => (isAlDia(t, w) ? 'aldia' : t.status);
+    function alDiaLabel(t) {
+      const lastSeason = t.lastEpisode ? t.lastEpisode.season : 0;
+      const next = (t.seasonsInfo || []).find((s) => s.n > lastSeason);
+      return next ? `Temporada ${next.n} confirmada · sin fecha` : 'Esperando nueva temporada · sin fecha';
+    }
+
     /* =====================================================================
        API (TMDB v3) + datos de ejemplo
        ===================================================================== */
@@ -399,6 +445,7 @@
       { media_type: 'tv', id: 900001, name: 'El Faro del Norte', first_air_date: '2023-02-10', vote_average: 8.2, genres: ['Drama', 'Misterio'], seasons: [8, 8, 6], status: 'Returning Series', nextIn: 3, providers: ['Netflix'], overview: 'Una farera descubre que las señales luminosas de su isla esconden mensajes enviados desde otra época.' },
       { media_type: 'tv', id: 900003, name: 'Los Jardines de Marte', first_air_date: '2024-10-01', vote_average: 7.6, genres: ['Ciencia ficción'], seasons: [6, 8], status: 'Returning Series', nextIn: 0, providers: ['Max'], overview: 'Los primeros colonos de Marte intentan cultivar un jardín mientras la Tierra deja de responder.' },
       { media_type: 'tv', id: 900002, name: 'Código Medianoche', first_air_date: '2021-09-01', vote_average: 7.9, genres: ['Crimen', 'Suspense'], seasons: [10, 10], status: 'Ended', providers: ['Prime Video'], overview: 'Una unidad de delitos informáticos persigue a un hacker que solo actúa a las doce en punto.' },
+      { media_type: 'tv', id: 900005, name: 'Reino de Escarcha', first_air_date: '2022-01-20', vote_average: 8.4, genres: ['Fantasía', 'Drama'], seasons: [8, 8], futureSeason: true, status: 'Returning Series', providers: ['Max'], overview: 'Dos casas rivales deben unirse cuando el invierno eterno amenaza el reino.' },
       { media_type: 'tv', id: 900004, name: 'Turno de Noche', first_air_date: '2019-01-15', vote_average: 7.1, genres: ['Comedia'], seasons: [12, 12, 10], status: 'Canceled', providers: [], overview: 'Las desventuras del personal de un hotel de carretera que nunca cierra.' },
       { media_type: 'movie', id: 800001, title: 'Ciudad de Neón', release_date: '2024-05-03', vote_average: 7.4, runtime: 118, genres: ['Ciencia ficción', 'Acción'], providers: ['Disney+'], overview: 'En una metrópolis donde la luz nunca se apaga, una mensajera descubre una conspiración.' },
       { media_type: 'movie', id: 800002, title: 'La Última Receta', release_date: '2023-11-17', vote_average: 6.9, runtime: 104, genres: ['Comedia', 'Drama'], providers: ['Filmin'], overview: 'Un chef retirado vuelve a la cocina para reconstruir el libro de recetas de su abuela.' },
@@ -422,8 +469,11 @@
       return {
         ...base,
         status: m.status,
-        number_of_seasons: last,
-        seasons: m.seasons.map((c, i) => ({ season_number: i + 1, episode_count: c, name: `Temporada ${i + 1}` })),
+        number_of_seasons: last + (m.futureSeason ? 1 : 0),
+        seasons: [
+          ...m.seasons.map((c, i) => ({ season_number: i + 1, episode_count: c, name: `Temporada ${i + 1}`, air_date: addDaysStr(-400 * (last - i)) })),
+          ...(m.futureSeason ? [{ season_number: last + 1, episode_count: 0, name: `Temporada ${last + 1}`, air_date: null }] : [])
+        ],
         next_episode_to_air: nextEp ? { season_number: last, episode_number: nextEp, name: `Capítulo ${nextEp}`, air_date: addDaysStr(m.nextIn) } : null,
         last_episode_to_air: { season_number: last, episode_number: nextEp ? nextEp - 1 : m.seasons[last - 1], name: 'Capítulo anterior', air_date: addDaysStr((m.nextIn ?? -300) - 7) }
       };
@@ -473,8 +523,9 @@
       };
       if (type === 'tv') {
         info.tvStatus = d.status || '';
-        info.seasonsInfo = (d.seasons || []).filter((s) => s.season_number > 0).map((s) => ({ n: s.season_number, eps: s.episode_count || 0 }));
+        info.seasonsInfo = (d.seasons || []).filter((s) => s.season_number > 0).map((s) => ({ n: s.season_number, eps: s.episode_count || 0, air: s.air_date || '' }));
         info.nextEpisode = pickEp(d.next_episode_to_air);
+        info.lastEpisode = pickEp(d.last_episode_to_air);
       } else {
         info.runtime = d.runtime || 0;
       }
@@ -516,8 +567,12 @@
     async function checkFollowedSeries({ force = false } = {}) {
       const s = store.state.settings;
       if (store.state.checking) return;
-      if (!force && Date.now() - (s.lastCheck || 0) < SIX_HOURS) return;
-      const followed = Object.values(store.state.titles).filter((t) => t.type === 'tv' && t.followed);
+      // Seguidas + las que estás viendo o has visto y siguen en emisión
+      const followed = Object.values(store.state.titles).filter((t) => t.type === 'tv' &&
+        (t.followed || t.status === 'watching' || (t.status === 'watched' && !['Ended', 'Canceled'].includes(t.tvStatus))));
+      // Títulos guardados con una versión anterior sin "lastEpisode": se actualizan ya
+      const needsData = followed.some((t) => t.lastEpisode === undefined);
+      if (!force && !needsData && Date.now() - (s.lastCheck || 0) < SIX_HOURS) return;
       store.set('checking', true);
       let ok = 0, failed = 0;
       try {
@@ -614,7 +669,7 @@
       const title = item.title || item.name || '';
       const saved = titles[keyOf(type, item.id)];
       const year = yearOf(item.release_date || item.first_air_date);
-      return html`<button class="press text-left w-full" onClick=${() => openTitle(type, item.id)}>
+      return html`<button class="press text-left w-full flex flex-col justify-start self-start" onClick=${() => openTitle(type, item.id)}>
         <div class="relative">
           <${Poster} path=${item.poster_path} title=${title} id=${item.id} class="w-full aspect-[2/3] rounded-xl shadow-soft" />
           ${badge && html`<span class="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-accent text-black text-[10px] font-bold">${badge}</span>`}
@@ -977,7 +1032,7 @@
             <${Icon} name="Search" size=${20} class="text-zinc-500" />
             <input ref=${inputRef} type="search" enterkeyhint="search" value=${q} placeholder="Películas y series…"
               autocapitalize="off" autocorrect="off" autocomplete="off"
-              onInput=${(e) => setQ(e.target.value)} onKeyDown=${(e) => e.key === 'Enter' && e.target.blur()}
+              onInput=${(e) => setQ(e.target.value)} onKeyDown=${(e) => e.key === 'Enter' && e.target.blur()} onBlur=${fixIosViewport}
               class="flex-1 bg-transparent outline-none text-zinc-100 placeholder:text-zinc-500 min-w-0" />
             ${q && html`<button class="w-9 h-9 -mr-1 flex items-center justify-center text-zinc-400" aria-label="Borrar búsqueda" onClick=${() => { setQ(''); inputRef.current && inputRef.current.focus(); }}><${Icon} name="X" size=${18} /></button>`}
           </div>
@@ -996,7 +1051,7 @@
     }
 
     // ---------- Mi lista ----------
-    const LIST_TABS = [{ id: 'watching', label: 'Viendo' }, { id: 'pending', label: 'Pendientes' }, { id: 'watched', label: 'Vistas' }];
+    const LIST_TABS = [{ id: 'watching', label: 'Viendo' }, { id: 'aldia', label: 'Al día' }, { id: 'pending', label: 'Pendientes' }, { id: 'watched', label: 'Vistas' }];
     const LIST_TYPES = [
       { id: 'all', label: 'Todo', icon: 'LayoutGrid' },
       { id: 'tv', label: 'Series', icon: 'Tv' },
@@ -1007,11 +1062,13 @@
       const [tab, setTab] = useState('watching');
       // Filtro Series / Películas (se recuerda en este dispositivo)
       const [kind, setKindState] = useState(() => load('listType', 'all'));
-      const setKind = (k) => { setKindState(k); save('listType', k); };
+      const setKind = (k) => { setKindState(k); save('listType', k); if (k === 'movie' && tab === 'aldia') setTab('watching'); };
+      const tabs = LIST_TABS.filter((t) => !(kind === 'movie' && t.id === 'aldia')); // "Al día" solo aplica a series
+      const lst = (t) => listOf(t, watchedEpisodes[t.id]);
       const all = Object.values(titles);
       const ofKind = all.filter((t) => kind === 'all' || t.type === kind);
-      const items = ofKind.filter((t) => t.status === tab).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-      const count = (s) => ofKind.filter((t) => t.status === s).length;
+      const items = ofKind.filter((t) => lst(t) === tab).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      const count = (s) => ofKind.filter((t) => lst(t) === s).length;
       const kindCount = (k) => all.filter((t) => t.status && (k === 'all' || t.type === k)).length;
       const noun = kind === 'tv' ? 'series' : kind === 'movie' ? 'películas' : 'títulos';
       return html`<div>
@@ -1022,25 +1079,29 @@
               class=${'h-9 px-3.5 rounded-full text-sm font-medium flex items-center gap-1.5 transition-colors ' + (kind === k.id ? 'bg-zinc-100 text-black' : 'bg-card2 text-zinc-300')}>
               <${Icon} name=${k.icon} size=${15} />${k.label}<span class="opacity-60">${kindCount(k.id)}</span></button>`)}
           </div>
-          <div class="grid grid-cols-3 p-1 rounded-2xl bg-card2 mt-3">
-            ${LIST_TABS.map((t) => html`<button key=${t.id} onClick=${() => setTab(t.id)}
-              class=${'h-10 rounded-xl text-sm font-semibold transition-all ' + (tab === t.id ? 'bg-accent text-black shadow-glow' : 'text-zinc-400')}>
-              ${t.label}<span class="opacity-60 font-normal"> ${count(t.id)}</span></button>`)}
+          <div class=${'grid p-1 rounded-2xl bg-card2 mt-3 ' + (tabs.length === 4 ? 'grid-cols-4' : 'grid-cols-3')}>
+            ${tabs.map((t) => html`<button key=${t.id} onClick=${() => setTab(t.id)}
+              class=${'h-12 rounded-xl text-[13px] font-semibold leading-tight flex flex-col items-center justify-center transition-all ' + (tab === t.id ? 'bg-accent text-black shadow-glow' : 'text-zinc-400')}>
+              <span>${t.label}</span><span class="text-[11px] opacity-60 font-normal">${count(t.id)}</span></button>`)}
           </div>
+          ${tab === 'aldia' && html`<p class="text-xs text-zinc-500 mt-2 px-1">Series que tienes al día y que volverán, pero aún sin fecha de estreno. Cuando se anuncie la fecha pasarán a «Viendo».</p>`}
           <div class="mt-4 space-y-2.5">
             ${items.length === 0
-              ? html`<${EmptyState} icon=${kind === 'movie' ? 'Film' : kind === 'tv' ? 'Tv' : 'Popcorn'} title="Todavía no has añadido nada"
+              ? tab === 'aldia' && all.length > 0
+                ? html`<${EmptyState} icon="CircleCheck" title="Nada por aquí" text="Cuando termines lo emitido de una serie que volverá sin fecha, aparecerá aquí." />`
+                : html`<${EmptyState} icon=${kind === 'movie' ? 'Film' : kind === 'tv' ? 'Tv' : 'Popcorn'} title="Todavía no has añadido nada"
                   text=${all.length === 0 ? 'Busca tu primera serie y márcala como Pendiente, Viendo o Vista.' : `No tienes ${noun} en esta lista todavía.`}
                   action=${{ label: 'Buscar', onClick: () => navigate('/buscar', { replace: true }) }} />`
-              : items.map((t) => html`<${ListRow} key=${t.type + t.id} t=${t} watched=${watchedEpisodes[t.id]} />`)}
+              : items.map((t) => html`<${ListRow} key=${t.type + t.id} t=${t} watched=${watchedEpisodes[t.id]} alDia=${tab === 'aldia'} />`)}
           </div>
         </div>
       </div>`;
     }
 
-    function ListRow({ t, watched }) {
+    function ListRow({ t, watched, alDia }) {
       let progress = '', pct = null;
-      if (t.type === 'tv') { const p = seriesProgress(t, watched || {}); progress = p.label; pct = p.pct; }
+      if (alDia) progress = html`<span class="text-emerald-300 inline-flex items-center gap-1"><${Icon} name="CircleCheck" size=${12} />Al día · ${alDiaLabel(t)}</span>`;
+      else if (t.type === 'tv') { const p = seriesProgress(t, watched || {}); progress = p.label; pct = p.pct; }
       else progress = t.runtime ? fmtRuntime(t.runtime) : '';
       return html`<button class="press w-full flex gap-3 p-2.5 rounded-2xl bg-card text-left shadow-soft" onClick=${() => openTitle(t.type, t.id)}>
         <${Poster} path=${t.poster} title=${t.title} id=${t.id} size="w185" class="w-16 h-24 rounded-xl shrink-0" />
@@ -1517,7 +1578,7 @@
         <section class="mt-6 px-2 text-center">
           <div class="inline-flex items-center gap-2 px-3 h-8 rounded-full bg-card text-xs font-bold tracking-wide" style=${{ color: '#01b4e4' }}>TMDB</div>
           <p class="text-xs text-zinc-500 mt-2">Esta app usa la API de TMDB pero no está respaldada ni certificada por TMDB.</p>
-          <p class="text-xs text-zinc-600 mt-1">Datos de disponibilidad en plataformas: JustWatch. · Mis Series v3</p>
+          <p class="text-xs text-zinc-600 mt-1">Datos de disponibilidad en plataformas: JustWatch. · Mis Series v4</p>
         </section>
 
         ${pinMode && html`<${PinModal} mode=${pinMode} onClose=${() => setPinMode(null)} />`}

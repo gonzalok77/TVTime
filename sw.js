@@ -5,7 +5,7 @@
    - Imágenes de TMDB y librerías del CDN: caché primero.
    Sube VERSION cada vez que cambies index.html para forzar la actualización. */
 
-const VERSION = 'misseries-v3';
+const VERSION = 'misseries-v4';
 const SHELL_CACHE = `${VERSION}-shell`;
 const API_CACHE = `${VERSION}-api`;
 const IMG_CACHE = `${VERSION}-img`;
