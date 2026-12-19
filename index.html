@@ -422,9 +422,14 @@
       }
       return null;
     }
+    // Temporada posterior a la última emitida que ya tiene fecha de estreno
+    function datedUpcomingSeason(t) {
+      const lastSeason = t.lastEpisode ? t.lastEpisode.season : 0;
+      return (t.seasonsInfo || []).find((s) => s.n > lastSeason && s.air) || null;
+    }
     function isAlDia(t, w) {
       return t.type === 'tv' && (t.status === 'watching' || t.status === 'watched') &&
-        RETURNING.includes(t.tvStatus) && !(t.nextEpisode && t.nextEpisode.date) && isCaughtUp(t, w);
+        RETURNING.includes(t.tvStatus) && !(t.nextEpisode && t.nextEpisode.date) && !datedUpcomingSeason(t) && isCaughtUp(t, w);
     }
     // Lista de "Mi lista" en la que aparece un título
     const listOf = (t, w) => (isAlDia(t, w) ? 'aldia' : t.status);
@@ -554,7 +559,7 @@
         number_of_seasons: last + (m.futureSeason ? 1 : 0),
         seasons: [
           ...m.seasons.map((c, i) => ({ season_number: i + 1, episode_count: c, name: `Temporada ${i + 1}`, air_date: addDaysStr(-400 * (last - i)) })),
-          ...(m.futureSeason ? [{ season_number: last + 1, episode_count: 0, name: `Temporada ${last + 1}`, air_date: null }] : [])
+          ...(m.futureSeason ? [{ season_number: last + 1, episode_count: 0, name: `Temporada ${last + 1}`, air_date: m.futureAir || null }] : [])
         ],
         next_episode_to_air: nextEp ? { season_number: last, episode_number: nextEp, name: `Capítulo ${nextEp}`, air_date: addDaysStr(m.nextIn) } : null,
         last_episode_to_air: { season_number: last, episode_number: nextEp ? nextEp - 1 : m.seasons[last - 1], name: 'Capítulo anterior', air_date: addDaysStr((m.nextIn ?? -300) - 7) }
@@ -662,10 +667,31 @@
       const patch = { ...info };
       const canNotify = notify && isTracked(saved);
 
+      // Serie "Vista" con una temporada nueva que ya tiene fecha de estreno → pasa a "Viendo"
+      let back = null;
+      if (saved.status === 'watched') {
+        const w = store.state.watchedEpisodes[id] || {};
+        const seen = Object.keys(w).filter((n) => (w[n] || []).length).map(Number);
+        const base = seen.length ? Math.max(...seen) : (saved.lastEpisode ? saved.lastEpisode.season : 0);
+        const n = info.nextEpisode;
+        if (n && n.date && n.season > base) back = { season: n.season, date: n.date };
+        else {
+          const sn = (info.seasonsInfo || []).find((x) => x.n > base && x.air);
+          if (sn) back = { season: sn.n, date: sn.air };
+        }
+        if (back && base === 0) back = null; // sin referencia de lo visto: no tocamos nada
+      }
+      if (back) {
+        patch.status = 'watching';
+        const when = daysUntil(back.date) > 0 ? `se estrena el ${fmtDate(back.date, { day: 'numeric', month: 'long', year: 'numeric' })}`
+          : daysUntil(back.date) === 0 ? 'se estrena hoy' : 'ya se ha estrenado';
+        if (notify) addNotification(k, 'season', `La temporada ${back.season} de «${info.title}» ${when}. La hemos pasado a «Viendo».`);
+      }
+
       if (seasons > (saved.knownSeasons || 0)) {
         if (saved.knownSeasons) {
           patch.newSeason = true;
-          if (canNotify) addNotification(k, 'season', `¡Nueva temporada de «${info.title}»! Ya está anunciada la temporada ${seasons}.`);
+          if (canNotify && !back) addNotification(k, 'season', `¡Nueva temporada de «${info.title}»! Ya está anunciada la temporada ${seasons}.`);
         }
         patch.knownSeasons = seasons;
       }
@@ -1524,7 +1550,18 @@
         const n = (t.seasonsInfo || []).length;
         progress = html`<span class="text-emerald-300 inline-flex items-center gap-1"><${Icon} name="CircleCheck" size=${12} />Vista${n ? ` · ${plural(n, 'temporada', 'temporadas')}` : ''}</span>`;
       }
-      else if (t.type === 'tv') { const p = seriesProgress(t, watched || {}); progress = p.label; pct = p.pct; }
+      else if (t.type === 'tv') {
+        const p = seriesProgress(t, watched || {}); progress = p.label; pct = p.pct;
+        // Al día pero con estreno anunciado: muestra cuándo vuelve en vez de "0/0 episodios"
+        if (list === 'watching' && !nextUnwatched(t, watched || {})) {
+          const ds = datedUpcomingSeason(t);
+          const up = t.nextEpisode && t.nextEpisode.date ? { n: t.nextEpisode.season, date: t.nextEpisode.date } : ds ? { n: ds.n, date: ds.air } : null;
+          if (up) {
+            progress = html`<span class="text-sky-300 inline-flex items-center gap-1"><${Icon} name="CalendarDays" size=${12} />T${up.n} · ${daysUntil(up.date) > 30 ? `se estrena el ${fmtDate(up.date, { day: 'numeric', month: 'short' })}` : daysUntil(up.date) >= 0 ? `se estrena ${countdown(up.date)}` : 'ya estrenada'}</span>`;
+            pct = null;
+          }
+        }
+      }
       else progress = t.runtime ? fmtRuntime(t.runtime) : '';
       // Botón para marcar el siguiente episodio sin abrir la ficha (series en "Viendo" o "Pendientes")
       const pendingTv = list === 'pending' && t.type === 'tv';
@@ -2466,7 +2503,7 @@
         <section class="mt-6 px-2 text-center">
           <div class="inline-flex items-center gap-2 px-3 h-8 rounded-full bg-card text-xs font-bold tracking-wide" style=${{ color: '#01b4e4' }}>TMDB</div>
           <p class="text-xs text-zinc-500 mt-2">Esta app usa la API de TMDB pero no está respaldada ni certificada por TMDB.</p>
-          <p class="text-xs text-zinc-600 mt-1">Datos de disponibilidad en plataformas: JustWatch. · Mis Series v15</p>
+          <p class="text-xs text-zinc-600 mt-1">Datos de disponibilidad en plataformas: JustWatch. · Mis Series v16</p>
         </section>
 
         ${pinMode && html`<${PinModal} mode=${pinMode} onClose=${() => setPinMode(null)} />`}
